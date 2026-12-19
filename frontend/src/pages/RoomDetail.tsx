@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Camera, Plus, X, Microscope, TriangleAlert, Image as ImageIcon, StickyNote, Trash2, Pencil } from 'lucide-react';
+import { Camera, Plus, X, Microscope, TriangleAlert, Image as ImageIcon, StickyNote, Trash2, Pencil, Download } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useOrg } from '../context/OrgContext';
 import { SubHeader } from '../components/SubHeader';
@@ -9,6 +9,8 @@ import { ContentsTab } from '../features/contents/ContentsTab';
 import { SketchesTab } from '../features/sketch/SketchesTab';
 import type { Note, Room } from '../types/models';
 import { NoteSheet } from '../components/NoteSheet';
+import { WebcamCapture } from '../components/WebcamCapture';
+import { canSaveToCameraRoll, saveToCameraRoll, isDesktopPointer } from '../lib/cameraRoll';
 
 type Tab = 'photos' | 'notes' | 'contents' | 'sketches';
 
@@ -95,6 +97,12 @@ export default function RoomDetail() {
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [savingName, setSavingName] = useState(false);
+  // Photos taken with the in-app camera on a phone, waiting to be saved to the camera roll.
+  // The browser only allows that through the share sheet inside a tap, so they collect here
+  // and one button saves the whole batch.
+  const [rollQueue, setRollQueue] = useState<File[]>([]);
+  const [savingRoll, setSavingRoll] = useState(false);
+  const [webcamOpen, setWebcamOpen] = useState(false);
   const cameraRef = useRef<HTMLInputElement>(null);
   const libraryRef = useRef<HTMLInputElement>(null);
   const uploading = pending.length > 0;
@@ -237,6 +245,40 @@ export default function RoomDetail() {
     const input = e.target;
     const files = Array.from(input.files ?? []);
     input.value = '';   // reset now so the same file can be picked again later
+    await uploadFiles(files);
+  }
+
+  // The in-app camera on a phone. Same upload, plus the shot is queued for the camera roll,
+  // because a photo taken inside a web app is not kept in Photos on its own.
+  async function onCameraFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const input = e.target;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (files.length && canSaveToCameraRoll(files)) setRollQueue(q => [...q, ...files]);
+    await uploadFiles(files);
+  }
+
+  // "Take photo": the native camera on a phone or tablet, the webcam screen on a computer
+  // (where the browser would otherwise just open a file picker).
+  function takePhoto() {
+    if (isDesktopPointer()) setWebcamOpen(true);
+    else cameraRef.current?.click();
+  }
+
+  async function saveRoll() {
+    if (!rollQueue.length || savingRoll) return;
+    setSavingRoll(true);
+    try {
+      const r = await saveToCameraRoll(rollQueue);
+      if (r === 'saved') setRollQueue([]);
+    } catch (e: any) {
+      alert('Could not open the save sheet: ' + (e?.message ?? 'unknown error'));
+    } finally {
+      setSavingRoll(false);
+    }
+  }
+
+  async function uploadFiles(files: File[]) {
     if (!files.length || !activeOrg || !claimId || !roomId) return;
 
     // Seed a tile per file up front so the grid fills instantly with what is coming.
@@ -422,11 +464,11 @@ export default function RoomDetail() {
         {tab === 'photos' && (
           <div>
             <input ref={cameraRef} type="file" accept="image/*,video/*" capture="environment"
-                   multiple className="hidden" onChange={onPickFiles} />
+                   multiple className="hidden" onChange={onCameraFiles} />
             <input ref={libraryRef} type="file" accept="image/*,video/*"
                    multiple className="hidden" onChange={onPickFiles} />
             <div className="grid grid-cols-2 gap-2">
-              <button onClick={() => cameraRef.current?.click()}
+              <button onClick={takePhoto}
                       className="btn-primary py-3 justify-center">
                 <Camera size={18} /> Take photo
               </button>
@@ -435,6 +477,25 @@ export default function RoomDetail() {
                 <ImageIcon size={18} /> Upload
               </button>
             </div>
+
+            {/* Photos shot in the app, waiting to go into the phone's camera roll. One tap
+                opens the share sheet with all of them; pick Save Images there. */}
+            {rollQueue.length > 0 && (
+              <div className="mt-3 flex items-center gap-2 bg-sky-soft rounded-2xl p-2 pl-3">
+                <Download size={16} className="text-sky-deep shrink-0" />
+                <span className="flex-1 min-w-0 text-[12px] font-semibold text-sky-deep leading-snug">
+                  {rollQueue.length} new photo{rollQueue.length === 1 ? '' : 's'} not in your camera roll yet
+                </span>
+                <button onClick={() => void saveRoll()} disabled={savingRoll}
+                        className="btn-primary py-2 px-3 text-[12px] shrink-0 disabled:opacity-60">
+                  {savingRoll ? 'Opening...' : 'Save to Camera Roll'}
+                </button>
+                <button onClick={() => setRollQueue([])} aria-label="Dismiss"
+                        className="w-8 h-8 rounded-lg text-sky-deep/60 flex items-center justify-center shrink-0">
+                  <X size={16} />
+                </button>
+              </div>
+            )}
 
             {/* Live progress: a real count while photos are landing, so nothing looks stuck. */}
             {stillUploading > 0 && (
@@ -457,7 +518,7 @@ export default function RoomDetail() {
             {media.length === 0 && pending.length === 0 && <p className="text-gray-400 text-sm mt-3 px-1">No photos yet.</p>}
             {media.length > 0 && <p className="text-[11px] text-gray-400 mt-3 px-1">Tap a photo to view it or scan for mold.</p>}
 
-            <div className="grid grid-cols-3 gap-2 mt-2">
+            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 mt-2">
               {/* In-flight and failed tiles come first, from the local preview, so the tech
                   watches each one resolve. A failed tile is tappable to dismiss. */}
               {pending.map(p => (
@@ -534,6 +595,12 @@ export default function RoomDetail() {
           <Trash2 size={16} /> Delete this room
         </button>
       </div>
+
+      {webcamOpen && (
+        <WebcamCapture multiple
+          onClose={() => setWebcamOpen(false)}
+          onDone={files => { setWebcamOpen(false); void uploadFiles(files); }} />
+      )}
 
       {/* Photo viewer + mold scan */}
       {viewer && (

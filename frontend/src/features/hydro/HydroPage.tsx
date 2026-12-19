@@ -8,6 +8,8 @@ import { SubHeader } from '../../components/SubHeader';
 import { SignaturePad } from '../../components/SignaturePad';
 import { grainsPerPound, dewPointF, airMoversNeeded, dehumidifiersNeeded } from './psychrometrics';
 import { DryingProgress } from './DryingProgress';
+import { WebcamCapture } from '../../components/WebcamCapture';
+import { isDesktopPointer } from '../../lib/cameraRoll';
 
 interface Chamber {
   id: string; name: string; length_ft: number | null; width_ft: number | null;
@@ -162,6 +164,7 @@ function ChamberDetail({ chamber, orgId, claimId, structureName, structureId, on
   const [signoffDone, setSignoffDone] = useState(false);
   const [ocr, setOcr] = useState(false);
   const meterRef = useRef<HTMLInputElement>(null);
+  const [meterCam, setMeterCam] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importRooms, setImportRooms] = useState<RoomTally[] | null>(null);
   const [importSel, setImportSel] = useState<Set<string>>(new Set());
@@ -169,6 +172,17 @@ function ChamberDetail({ chamber, orgId, claimId, structureName, structureId, on
   // Snap a thermo-hygrometer photo -> Claude vision OCR -> auto-fill temp + RH.
   async function onMeterPhoto(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return;
+    await readMeter(file);
+  }
+
+  // Phone: native camera. Computer: the webcam screen, since the browser would otherwise
+  // just open a file picker.
+  function snapMeter() {
+    if (isDesktopPointer()) setMeterCam(true);
+    else meterRef.current?.click();
+  }
+
+  async function readMeter(file: File) {
     const api = import.meta.env.VITE_API_URL;
     if (!api) { alert('Meter OCR is not configured (missing VITE_API_URL).'); return; }
     if (!claimId) return;
@@ -487,7 +501,11 @@ function ChamberDetail({ chamber, orgId, claimId, structureName, structureId, on
                 </div>
               )}
               <input ref={meterRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={onMeterPhoto} />
-              <button onClick={() => meterRef.current?.click()} disabled={ocr} className="btn-soft w-full py-2.5 text-sm disabled:opacity-50">
+              {meterCam && (
+                <WebcamCapture onClose={() => setMeterCam(false)}
+                  onDone={files => { setMeterCam(false); if (files[0]) void readMeter(files[0]); }} />
+              )}
+              <button onClick={snapMeter} disabled={ocr} className="btn-soft w-full py-2.5 text-sm disabled:opacity-50">
                 <Camera size={15} /> {ocr ? 'Reading meter...' : 'Snap meter photo'}
               </button>
             </>
