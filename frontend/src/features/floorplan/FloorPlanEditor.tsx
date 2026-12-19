@@ -61,7 +61,7 @@ interface OpeningSelState { targets: OpeningRef[] }
 // rectangle we say so and send them to the sketch, where every wall can be typed.
 const RECT_TOL = 2;   // scene units. 2 units is 0.05 ft, well under an inch.
 
-function outlineBBox(scene: Scene): { x0: number; y0: number; w: number; h: number } | null {
+export function outlineBBox(scene: Scene): { x0: number; y0: number; w: number; h: number } | null {
   const poly = roomOutline(scene);
   if (!poly || !poly.points || poly.points.length < 3) return null;
   const xs = poly.points.map(p => p[0]), ys = poly.points.map(p => p[1]);
@@ -69,7 +69,7 @@ function outlineBBox(scene: Scene): { x0: number; y0: number; w: number; h: numb
   return { x0, y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
 }
 
-function isAxisRect(pts: Pt[]): boolean {
+export function isAxisRect(pts: Pt[]): boolean {
   if (!pts || pts.length !== 4) return false;
   for (let i = 0; i < 4; i++) {
     const a = pts[i], b = pts[(i + 1) % 4];
@@ -87,7 +87,7 @@ function isAxisRect(pts: Pt[]): boolean {
 // REAL-WORLD MEASUREMENTS in feet. A 3 ft door is 3 ft whether the room is 12 ft or 14 ft
 // across, and quietly stretching it to 3 ft 6 in because someone corrected the room size
 // would put a fabricated number on a drywall line.
-function scaleScene(scene: Scene, x0: number, y0: number, sx: number, sy: number): Scene {
+export function scaleScene(scene: Scene, x0: number, y0: number, sx: number, sy: number): Scene {
   const P = (p: Pt): Pt => [x0 + (p[0] - x0) * sx, y0 + (p[1] - y0) * sy];
   return {
     ...scene,

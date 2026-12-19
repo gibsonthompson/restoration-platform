@@ -7,6 +7,7 @@ import { SubHeader } from '../components/SubHeader';
 import { uploadMedia, signedUrl, getPositionIfEnabled, removeRoomMedia } from '../lib/storage';
 import { ContentsTab } from '../features/contents/ContentsTab';
 import { SketchesTab } from '../features/sketch/SketchesTab';
+import { RoomSizeCard } from '../features/sketch/RoomSizeCard';
 import type { Note, Room } from '../types/models';
 import { NoteSheet } from '../components/NoteSheet';
 import { WebcamCapture } from '../components/WebcamCapture';
@@ -36,10 +37,10 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   });
 }
 
-// CEILING HEIGHT IS NOT SET HERE. It is a measurement, and it belongs where the tech is
-// measuring: inside the sketch. The sketch editor writes resto_rooms.height_ft, and that
-// is the only place it is written. Three doors into one number is how the three of them
-// end up disagreeing.
+// ROOM SIZE AND CEILING HEIGHT live in ONE place each: the outline in the room's sketch, and
+// the ceiling in resto_rooms.height_ft. The Room Size card on this page reads and writes
+// exactly those (see RoomSizeCard), so this page, the sketch editor and the floor plan are
+// three doors into the same numbers, never three copies that can disagree.
 
 // PER-SURFACE SCOPE. Which surfaces of THIS room are part of the loss. The room is the
 // natural home for it: it is the one screen a tech opens for every room, and the affected
@@ -435,6 +436,17 @@ export default function RoomDetail() {
           <span className="shrink-0 w-9 h-9 rounded-xl bg-sky-soft text-sky-deep flex items-center justify-center"><Pencil size={16} /></span>
         </button>
       </div>
+
+      {/* Size of the room, read from and written to its sketch. */}
+      {activeOrg && roomId && (
+        <div className="px-4 pt-3">
+          <RoomSizeCard key={tab === 'sketches' ? 'sk' : 'main'}
+            roomId={roomId} orgId={activeOrg.id} structureId={structureId}
+            heightFt={room.height_ft}
+            onOpenSketch={() => setTab('sketches')}
+            onCeilingSaved={ft => setRoom(r => (r ? { ...r, height_ft: ft } : r))} />
+        </div>
+      )}
 
       {/* Which surfaces of this room are part of the loss. Reflected on every document. */}
       {affected && (
