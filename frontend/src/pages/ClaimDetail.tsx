@@ -4,7 +4,7 @@ import { Plus, Pencil, Share2, FileText, StickyNote, ClipboardList, Home, Chevro
 import { supabase } from '../lib/supabase';
 import { useOrg } from '../context/OrgContext';
 import { signedUrl } from '../lib/storage';
-import { ClaimReadiness } from '../components/ClaimReadiness';
+import { ClaimReadinessPill } from '../components/ClaimReadiness';
 import { NameSheet } from '../components/NameSheet';
 import { Loader } from '../components/Loader';
 import { computeReadiness, type ReadinessResult } from '../lib/claimReadiness';
@@ -112,11 +112,13 @@ export default function ClaimDetail() {
         {claim.address && claim.policyholder_name && <div className="opacity-75 text-[13px] font-medium mt-0.5">{claim.address}</div>}
 
         <div className="flex flex-wrap gap-2 mt-3">
+          {/* Readiness rides in the chip row as a small pill; tap it for the full checklist. */}
           {chip && (
             <span className="bg-white text-aqua-deep text-[11px] font-bold px-2.5 py-1.5 rounded-full inline-flex items-center gap-1.5">
               <chip.Icon size={12} /> {chip.label}
             </span>
           )}
+          {readiness && <ClaimReadinessPill result={readiness} />}
           {(claim.category_of_water || claim.class_of_water) && (
             <span className="bg-white/12 text-[11px] font-bold px-2.5 py-1.5 rounded-full">
               Cat {claim.category_of_water ?? '-'} · Class {claim.class_of_water ?? '-'}
@@ -143,8 +145,6 @@ export default function ClaimDetail() {
       </div>
 
       <div className="p-4 space-y-3">
-        {readiness && <ClaimReadiness result={readiness} />}
-
         {photoCount > 0 ? (
           <button onClick={() => nav(`/claims/${claim.id}/photos`)} className="card w-full text-left active:scale-[.99] transition">
             <div className="flex items-center justify-between mb-2">

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { Camera, Plus, X, Microscope, TriangleAlert, Image as ImageIcon, StickyNote, Trash2, Pencil, Download } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useOrg } from '../context/OrgContext';
@@ -77,6 +77,7 @@ export default function RoomDetail() {
   const { claimId, structureId, roomId } = useParams();
   const { activeOrg } = useOrg();
   const nav = useNavigate();
+  const location = useLocation();
   const [room, setRoom] = useState<Room | null>(null);
   const [tab, setTab] = useState<Tab>('photos');
   const [notes, setNotes] = useState<Note[]>([]);
@@ -147,6 +148,17 @@ export default function RoomDetail() {
     void loadNotes();
     void loadMedia();
   }, [roomId, structureId]);
+
+  // Arriving from Add Room: the room already exists as "Room N", so open the name box with
+  // that text selected. Typing replaces it; Cancel keeps the default. The flag is cleared
+  // so Back / refresh does not pop it open again.
+  useEffect(() => {
+    if (!room || !(location.state as any)?.rename) return;
+    setNameDraft(room.name);
+    setRenaming(true);
+    nav(location.pathname, { replace: true, state: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room?.id]);
 
   // Flip one surface in or out of scope. Optimistic so the tap is instant, but the
   // Supabase error is READ and surfaced, and the toggle reverts if the write failed:
@@ -670,6 +682,7 @@ export default function RoomDetail() {
           <div className="relative w-full max-w-sm bg-white rounded-2xl shadow-xl p-4">
             <div className="font-display font-bold text-lg text-navy">Rename room</div>
             <input value={nameDraft} onChange={e => setNameDraft(e.target.value)} autoFocus
+              onFocus={e => e.currentTarget.select()}
               placeholder="Room name"
               onKeyDown={e => { if (e.key === 'Enter') saveName(); }}
               className="w-full border border-gray-200 rounded-xl px-3.5 py-3 mt-3 text-[16px] focus:outline-none focus:border-sky" />
