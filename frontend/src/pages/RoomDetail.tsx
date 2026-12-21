@@ -8,6 +8,7 @@ import { uploadMedia, signedUrl, getPositionIfEnabled, removeRoomMedia } from '.
 import { ContentsTab } from '../features/contents/ContentsTab';
 import { SketchesTab } from '../features/sketch/SketchesTab';
 import { RoomSizeCard } from '../features/sketch/RoomSizeCard';
+import { PlasticCard } from '../features/room/PlasticCard';
 import type { Note, Room } from '../types/models';
 import { NoteSheet } from '../components/NoteSheet';
 import { WebcamCapture } from '../components/WebcamCapture';
@@ -445,6 +446,13 @@ export default function RoomDetail() {
             heightFt={room.height_ft}
             onOpenSketch={() => setTab('sketches')}
             onCeilingSaved={ft => setRoom(r => (r ? { ...r, height_ft: ft } : r))} />
+        </div>
+      )}
+
+      {/* Plastic sheeting put up in this room, by sheet size. On the Measurement Sheet. */}
+      {activeOrg && roomId && (
+        <div className="px-4 pt-3">
+          <PlasticCard roomId={roomId} orgId={activeOrg.id} />
         </div>
       )}
 
