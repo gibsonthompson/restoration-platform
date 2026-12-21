@@ -314,6 +314,23 @@ export default function Documents() {
   // The content type follows the stored file. Reports and the entry sheet are PDFs, the
   // Xactimate underlay is a PNG, so both the blob's MIME and the saved filename come from
   // the object's own extension, and the preview renders an image or a PDF accordingly.
+  // DOWNLOAD STRAIGHT FROM FILE STORAGE.
+  //
+  // Files used to come through this site's /api relay (Vercel) to the backend, which read the
+  // whole file and passed it back. That was fine for small reports, but a Photos & Notes pack
+  // for a big job is 20+ MB and the relay would not carry it, so the download failed. Now the
+  // app gets a short-lived link to the file in storage and fetches it directly: no size limit
+  // in the middle, and faster. It is still fetched as a blob, so the storage address never
+  // shows in the address bar or in anything shared, exactly as before.
+  async function fetchDocBlob(d: Doc): Promise<Blob> {
+    if (!d.storage_path) throw new Error('no file is stored for this document');
+    const { data, error } = await supabase.storage.from('resto-media').createSignedUrl(d.storage_path, 600);
+    if (error || !data?.signedUrl) throw new Error(error?.message || 'could not get a download link');
+    const res = await fetch(data.signedUrl);
+    if (!res.ok) throw new Error(`storage returned ${res.status}`);
+    return await res.blob();
+  }
+
   async function openDoc(d: Doc) {
     if (d.type === 'esx') { void downloadEsx(d); return; }
 
@@ -333,12 +350,8 @@ export default function Documents() {
       const ext = (d.storage_path.split('.').pop() || 'pdf').toLowerCase();
       const outExt = ext === 'jpeg' ? 'jpg' : ext;
       const fileName = `${prettyName(d)}.${outExt}`;
-      const slug = prettyName(d).toLowerCase().replace(/[^\w]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'report';
-      const src = `${window.location.origin}/api/resto/document/${d.id}/${slug}?t=${encodeURIComponent(t)}`;
       try {
-        const res = await fetch(src);
-        if (!res.ok) throw new Error(`the server returned ${res.status}`);
-        const blob = await res.blob();
+        const blob = await fetchDocBlob(d);
         const url = URL.createObjectURL(blob);
         if (isImg) {
           const a = document.createElement('a');
@@ -374,12 +387,8 @@ export default function Documents() {
       : ext === 'gif' ? 'image/gif' : 'application/pdf';
 
     const fileName = `${prettyName(d)}.${outExt}`;
-    const slug = prettyName(d).toLowerCase().replace(/[^\w]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'report';
-    const src = `${window.location.origin}/api/resto/document/${d.id}/${slug}.${outExt}?t=${encodeURIComponent(t)}`;
     try {
-      const res = await fetch(src);
-      if (!res.ok) throw new Error(`the server returned ${res.status}`);
-      const blob = await res.blob();
+      const blob = await fetchDocBlob(d);
       const url = URL.createObjectURL(blob);
       const file = new File([blob], fileName, { type: mime });
       setPreview({ doc: d, url, file, fileName, loading: false, error: null });
