@@ -41,9 +41,16 @@ export function PdfPreview({ url }: { url: string }) {
         const targetW = Math.min(cw, MAX_PAGE_WIDTH);
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-        // Page size from page 1. The packs and reports are all one paper size.
-        const first = await pdf.getPage(1);
-        const base = first.getViewport({ scale: 1 });
+        // Each page's own size. Reports are all letter, but the Photos & Notes pack sizes
+        // every page to the photos on it, so pages differ in height. Reading the sizes does
+        // not draw anything, so it stays cheap even for a long pack.
+        const sizes: { w: number; h: number }[] = [];
+        for (let i = 1; i <= pdf.numPages; i++) {
+          const pg = await pdf.getPage(i);
+          if (cancelled) return;
+          const v = pg.getViewport({ scale: 1 });
+          sizes.push({ w: v.width, h: v.height });
+        }
 
         const slots: HTMLDivElement[] = [];
         const drawn = new Map<number, HTMLCanvasElement>();
@@ -54,7 +61,7 @@ export function PdfPreview({ url }: { url: string }) {
           slot.dataset.page = String(i);
           slot.style.width = targetW + 'px';
           slot.style.maxWidth = '100%';
-          slot.style.aspectRatio = `${base.width} / ${base.height}`;
+          slot.style.aspectRatio = `${sizes[i - 1].w} / ${sizes[i - 1].h}`;
           slot.style.minHeight = '0';
           slot.style.marginBottom = '10px';
           slot.style.borderRadius = '6px';
