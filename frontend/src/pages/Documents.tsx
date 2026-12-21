@@ -14,8 +14,15 @@ const API = import.meta.env.VITE_API_URL;
 
 interface Doc {
   id: string; title: string | null; type: string; status: string;
-  storage_path: string | null; created_at: string;
+  storage_path: string | null; created_at: string; error?: string | null;
 }
+
+// A big Photos & Notes pack is built in the background (see the client-pack route). Its row
+// sits in 'generating' until the server finishes. If the server restarted mid-build, the row
+// would wait forever, so anything still generating after this long is shown as stopped.
+const STALE_MS = 15 * 60 * 1000;
+const isGenerating = (d: Doc) => d.status === 'generating' && Date.now() - new Date(d.created_at).getTime() < STALE_MS;
+const isFailed = (d: Doc) => d.status === 'failed' || (d.status === 'generating' && !isGenerating(d));
 
 const TYPE_LABEL: Record<string, string> = {
   preliminary_report: 'Preliminary Report', drying_report: 'Drying Report', drying_log: 'Daily Drying Log',
@@ -216,7 +223,7 @@ export default function Documents() {
   async function load() {
     if (!claimId) return;
     const { data } = await supabase.from('resto_documents')
-      .select('id, title, type, status, storage_path, created_at')
+      .select('id, title, type, status, storage_path, created_at, error')
       .eq('claim_id', claimId).order('created_at', { ascending: false });
     setDocs((data as Doc[]) ?? []);
     setLoadingList(false);
@@ -245,6 +252,22 @@ export default function Documents() {
       const json = await res.json().catch(() => ({} as any));
       if (!res.ok) throw new Error(json?.error || res.statusText);
       if (!json?.document?.id) throw new Error('the file was built but not recorded');
+
+      // Built in the background: watch the row until the server fills it in.
+      if (json.pending) {
+        await load();
+        const id = json.document.id as string;
+        const deadline = Date.now() + STALE_MS;
+        for (;;) {
+          await new Promise(r => setTimeout(r, 3000));
+          const { data: row } = await supabase.from('resto_documents').select('status, error, storage_path').eq('id', id).maybeSingle();
+          const st = (row as any)?.status;
+          if (st === 'final' && (row as any)?.storage_path) break;
+          if (st === 'failed') { await load(); throw new Error((row as any)?.error || 'the server could not build it'); }
+          if (!row) throw new Error('the document was removed while it was being built');
+          if (Date.now() > deadline) { await load(); throw new Error('it is taking too long. Check the list below in a few minutes.'); }
+        }
+      }
 
       await load();
       setDone(g.key);
@@ -473,16 +496,22 @@ export default function Documents() {
         )}
 
         {docs.map(d => (
-          <div key={d.id} onClick={() => openDoc(d)}
-               className={`card w-full flex items-center gap-3 text-left active:scale-[.99] transition cursor-pointer ${d.id === freshId ? 'ring-2 ring-green-500/60' : ''}`}>
-            <div className="w-11 h-11 rounded-xl bg-sky-soft text-sky-deep flex items-center justify-center shrink-0">
-              {isImageDoc(d) ? <Images size={19} /> : <FileText size={19} />}
+          <div key={d.id} onClick={() => { if (d.storage_path && !isGenerating(d) && !isFailed(d)) void openDoc(d); }}
+               className={`card w-full flex items-center gap-3 text-left transition ${d.storage_path && !isFailed(d) ? 'active:scale-[.99] cursor-pointer' : ''} ${d.id === freshId ? 'ring-2 ring-green-500/60' : ''}`}>
+            <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${isFailed(d) ? 'bg-red-50 text-red-500' : 'bg-sky-soft text-sky-deep'}`}>
+              {isGenerating(d) ? <Loader2 size={19} className="animate-spin" /> : isImageDoc(d) ? <Images size={19} /> : <FileText size={19} />}
             </div>
             <div className="min-w-0 flex-1">
               <div className="text-sm font-bold leading-snug break-words">{docName(d)}</div>
-              <div className="text-xs text-gray-400 capitalize mt-0.5">
-                {d.status.replace('_', ' ')} &middot; {new Date(d.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
-              </div>
+              {isGenerating(d) ? (
+                <div className="text-xs text-sky-deep font-semibold mt-0.5">Building... large jobs can take a minute or two</div>
+              ) : isFailed(d) ? (
+                <div className="text-xs text-red-600 mt-0.5 break-words">Failed: {d.error || 'the build stopped before it finished'}. Delete it and generate again.</div>
+              ) : (
+                <div className="text-xs text-gray-400 capitalize mt-0.5">
+                  {d.status.replace('_', ' ')} &middot; {new Date(d.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                </div>
+              )}
             </div>
             {d.id === freshId && <span className="chip bg-green-50 text-green-700 shrink-0">New</span>}
             <button onClick={(e) => { e.stopPropagation(); void deleteDoc(d); }}
