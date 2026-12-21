@@ -8,6 +8,7 @@ import {
 import { supabase } from '../lib/supabase';
 import { SubHeader } from '../components/SubHeader';
 import { PdfPreview } from '../components/PdfPreview';
+import { ClientPackPreview } from '../features/documents/ClientPackPreview';
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -75,8 +76,8 @@ const GENERATORS: {
     tone: 'bg-amber-100 text-amber-700', verb: 'Collecting photos and notes',
     lines: [
       'For the homeowner, not the carrier.',
-      'Photos and crew notes only.',
-      'No scope, no quantities, no codes and no pricing.'
+      'Photos and crew notes, room by room, each photo labelled with its room.',
+      'Preview it first and drag rooms and photos into the order you want.'
     ]
   },
   {
@@ -208,6 +209,8 @@ export default function Documents() {
   const [toast, setToast] = useState<{ title: string; docId: string } | null>(null);
   const [freshId, setFreshId] = useState<string | null>(null);
   const [loadingList, setLoadingList] = useState(true);
+  // Photos & Notes opens a preview first, where rooms and photos can be reordered.
+  const [packPreview, setPackPreview] = useState(false);
   const [preview, setPreview] = useState<{ doc: Doc; url: string | null; file: File | null; fileName: string; loading: boolean; error: string | null } | null>(null);
 
   async function load() {
@@ -435,13 +438,13 @@ export default function Documents() {
                 </div>
               </div>
 
-              <button onClick={() => void generate(g)} disabled={running}
+              <button onClick={() => { if (g.key === 'pack') setPackPreview(true); else void generate(g); }} disabled={running}
                       className={`${g.primary ? 'btn-primary' : 'btn-soft'} w-full py-3 mt-3 justify-center text-sm disabled:opacity-60`}>
                 {isBusy
                   ? <><Loader2 size={16} className="animate-spin" /> {g.verb}...</>
                   : isDone
                     ? <><CheckCircle2 size={16} /> Ready</>
-                    : <>Generate</>}
+                    : g.key === 'pack' ? <>Preview & Generate</> : <>Generate</>}
               </button>
 
               {isBusy && (
@@ -488,6 +491,16 @@ export default function Documents() {
           </div>
         ))}
       </div>
+
+      {packPreview && claimId && (
+        <ClientPackPreview claimId={claimId}
+          onClose={() => setPackPreview(false)}
+          onGenerate={() => {
+            setPackPreview(false);
+            const g = GENERATORS.find(x => x.key === 'pack');
+            if (g) void generate(g);
+          }} />
+      )}
 
       {/* Success is announced and actionable, above the nav, on a card one tap can open. */}
       {toast && (
