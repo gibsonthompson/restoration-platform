@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Plus, Pencil, Share2, FileText, StickyNote, ClipboardList, Home, ChevronRight, ChevronLeft, Droplet, Flame, Sprout , Package , FileSignature , Image as ImageIcon , ScanLine } from 'lucide-react';
+import { Plus, Pencil, Share2, FileText, StickyNote, ClipboardList, Home, ChevronRight, ChevronLeft, Images, Droplet, Flame, Sprout , Package , FileSignature , Image as ImageIcon , ScanLine } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useOrg } from '../context/OrgContext';
 import { signedUrl } from '../lib/storage';
@@ -26,6 +26,10 @@ export default function ClaimDetail() {
   const [adding, setAdding] = useState(false);
   const [strip, setStrip] = useState<{ id: string; url: string }[]>([]);
   const [photoCount, setPhotoCount] = useState(0);
+  // Named photo groups that belong to no room (Exterior, Equipment, Receipts...). They print
+  // after the rooms in the homeowner Photos & Notes pack. See pages/PhotoSection.tsx.
+  const [sections, setSections] = useState<{ id: string; name: string; count: number; thumb: string | null }[]>([]);
+  const [addingSection, setAddingSection] = useState(false);
   const [readiness, setReadiness] = useState<ReadinessResult | null>(null);
   const [ready, setReady] = useState(false);
 
@@ -48,12 +52,12 @@ export default function ClaimDetail() {
     const [roomsR, chambersR, photosR, sigsR] = await Promise.all([
       structIds.length ? supabase.from('resto_rooms').select('id, structure_id').in('structure_id', structIds) : Promise.resolve({ data: [] as any[] }),
       structIds.length ? supabase.from('resto_drying_chambers').select('id, structure_id').in('structure_id', structIds) : Promise.resolve({ data: [] as any[] }),
-      supabase.from('resto_media').select('id, storage_path, room_id, captured_at').eq('claim_id', claimId).eq('type', 'photo').order('captured_at', { ascending: false }),
+      supabase.from('resto_media').select('id, storage_path, room_id, section_id, captured_at').eq('claim_id', claimId).eq('type', 'photo').order('captured_at', { ascending: false }),
       supabase.from('resto_claim_signatures').select('doc_type, doc_snapshot').eq('claim_id', claimId)
     ]);
     const rooms = roomsR.data ?? [];
     const chambers = chambersR.data ?? [];
-    const allPhotos = (photosR.data as { id: string; storage_path: string; room_id: string | null }[]) ?? [];
+    const allPhotos = (photosR.data as { id: string; storage_path: string; room_id: string | null; section_id: string | null }[]) ?? [];
     const roomIds = rooms.map((r: any) => r.id);
     const chamberIds = chambers.map((ch: any) => ch.id);
 
@@ -74,7 +78,18 @@ export default function ClaimDetail() {
     const entries = await Promise.all(stripRows.map(
       async r => ({ id: r.id, url: (await signedUrl(r.storage_path)) || '' })));
 
+    // Photo sections: count and the FIRST photo of each as its cover (photos came back
+    // newest first, so the last one seen per section is the oldest).
+    const { data: secRows } = await supabase.from('resto_photo_sections').select('id, name')
+      .eq('claim_id', claimId).order('sort_order').order('created_at');
+    const secs = await Promise.all(((secRows as { id: string; name: string }[]) ?? []).map(async sec => {
+      const mine = allPhotos.filter(ph => ph.section_id === sec.id);
+      const cover = mine.length ? mine[mine.length - 1] : null;
+      return { id: sec.id, name: sec.name, count: mine.length, thumb: cover ? await signedUrl(cover.storage_path) : null };
+    }));
+
     setClaim(c as Claim);
+    setSections(secs);
     setStructures(structs);
     setPhotoCount(allPhotos.length);
     setStrip(entries.filter(e => e.url));
@@ -89,6 +104,17 @@ export default function ClaimDetail() {
       org_id: activeOrg.id, claim_id: claimId, name, sort_order: structures.length
     });
     setAdding(false); void load();
+  }
+
+  // Name the section first, then land in it to add photos.
+  async function createSection(name: string) {
+    if (!activeOrg || !claimId) return;
+    const { data, error } = await supabase.from('resto_photo_sections').insert({
+      org_id: activeOrg.id, claim_id: claimId, name, sort_order: sections.length
+    }).select('id').single();
+    setAddingSection(false);
+    if (error || !data) { alert('Could not add the section: ' + (error?.message ?? 'unknown error')); return; }
+    nav(`/claims/${claimId}/sections/${(data as any).id}`);
   }
 
   if (!ready) return <Loader />;
@@ -195,7 +221,42 @@ export default function ClaimDetail() {
             <ChevronRight size={18} className="ml-auto text-gray-300 shrink-0" />
           </Link>
         ))}
+
+        <div className="flex items-center justify-between px-1 pt-3">
+          <span className="text-[12px] font-bold text-gray-400 uppercase tracking-wider">Other Photo Sections</span>
+          <button onClick={() => setAddingSection(true)} className="text-[12px] font-semibold text-sky-deep flex items-center gap-1">
+            <Plus size={14} /> Add Section
+          </button>
+        </div>
+        {sections.length === 0 && (
+          <p className="text-gray-400 text-[13px] px-1 leading-relaxed">
+            Photos that belong to no room, like the outside of the house or the equipment. Name a section, then add photos. They print after the rooms in the Photos & Notes pack.
+          </p>
+        )}
+        {sections.length > 0 && (
+          <div className="grid grid-cols-2 gap-2">
+            {sections.map((sec, i) => (
+              <Link key={sec.id} to={`/claims/${claim.id}/sections/${sec.id}`}
+                    className={`card !p-2.5 flex items-center gap-2.5 active:scale-[.99] transition ${sections.length % 2 === 1 && i === sections.length - 1 ? 'col-span-2' : ''}`}>
+                {sec.thumb
+                  ? <img src={sec.thumb} alt="" className="w-12 h-12 rounded-xl object-cover shrink-0" />
+                  : <span className="w-12 h-12 rounded-xl bg-aqua-soft text-aqua-deep flex items-center justify-center shrink-0"><Images size={18} /></span>}
+                <span className="min-w-0">
+                  <span className="block font-bold text-[14px] leading-tight truncate">{sec.name}</span>
+                  <span className="block text-[11px] text-gray-400">{sec.count} photo{sec.count === 1 ? '' : 's'}</span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        )}
       </div>
+
+      {addingSection && (
+        <NameSheet title="Add Photo Section" subtitle="Name it, then add the photos."
+          placeholder="Section name" suggestions={['Exterior', 'Equipment', 'Before Photos', 'After Photos', 'Receipts', 'Damage Overview']}
+          existing={sections.map(x => x.name)}
+          onCancel={() => setAddingSection(false)} onSubmit={name => void createSection(name)} />
+      )}
 
       {adding && (
         <NameSheet title="Add structure" subtitle="Pick a level or building, or type your own."
