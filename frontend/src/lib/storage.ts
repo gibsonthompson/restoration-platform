@@ -25,7 +25,7 @@ export async function signedUrl(path: string, expiresIn = 3600): Promise<string 
 }
 
 // Delete every stored file that belongs to a room. Deleting the resto_rooms row cascades
-// its database rows (media, sketches, notes, contents, mold scans), but a row delete never
+// its database rows (media, sketches, notes, contents), but a row delete never
 // touches the storage bucket, so the image and video files would otherwise be orphaned.
 //
 // Every file for a room lives under {org}/{claim}/{room}/, which is a flat folder of

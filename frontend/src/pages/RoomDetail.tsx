@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
-import { Camera, Plus, X, Microscope, TriangleAlert, Image as ImageIcon, StickyNote, Trash2, Pencil, Download } from 'lucide-react';
+import { Camera, Plus, X, TriangleAlert, Image as ImageIcon, StickyNote, Trash2, Pencil, Download } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useOrg } from '../context/OrgContext';
 import { SubHeader } from '../components/SubHeader';
@@ -17,10 +17,6 @@ import { canSaveToCameraRoll, saveToCameraRoll, isDesktopPointer } from '../lib/
 type Tab = 'photos' | 'notes' | 'contents' | 'sketches';
 
 interface MediaRow { id: string; storage_path: string; type: string; caption: string | null; }
-interface MoldScan {
-  id: string; media_id: string; verdict: string; confidence: number | null;
-  indicators: string[]; recommend_lab_sampling: boolean; summary: string | null;
-}
 
 // One photo's progress through the upload, so the UI can show each tile filling in instead
 // of a single "Uploading..." with no end in sight. 'error' keeps a failed photo visible so
@@ -57,15 +53,6 @@ const SURFACES: { col: 'include_floor' | 'include_walls' | 'include_ceiling' | '
   { col: 'include_baseboard', label: 'Baseboard' }
 ];
 
-// Verdict visual language for the mold screening result.
-const VERDICT: Record<string, { label: string; cls: string; dot: string }> = {
-  mold_likely:   { label: 'Mold likely',   cls: 'bg-red-100 text-red-700',    dot: 'bg-red-500' },
-  mold_possible: { label: 'Mold possible', cls: 'bg-amber-100 text-amber-700', dot: 'bg-amber-500' },
-  mold_unlikely: { label: 'Mold unlikely', cls: 'bg-green-100 text-green-700', dot: 'bg-green-500' },
-  inconclusive:  { label: 'Inconclusive',  cls: 'bg-gray-100 text-gray-600',  dot: 'bg-gray-400' }
-};
-const verdictMeta = (v?: string) => VERDICT[v ?? 'inconclusive'] ?? VERDICT.inconclusive;
-
 // Join a short list into prose without an em-dash: "floor", "floor and walls",
 // "floor, walls and ceiling".
 function joinList(items: string[]): string {
@@ -74,7 +61,7 @@ function joinList(items: string[]): string {
   return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
-// Room workspace: four collections. Photos support a manual AI mold scan.
+// Room workspace: four collections.
 export default function RoomDetail() {
   const { claimId, structureId, roomId } = useParams();
   const { activeOrg } = useOrg();
@@ -86,10 +73,8 @@ export default function RoomDetail() {
   const [noteEdit, setNoteEdit] = useState<{ id?: string; body: string } | null>(null);
   const [media, setMedia] = useState<MediaRow[]>([]);
   const [urls, setUrls] = useState<Record<string, string>>({});
-  const [scans, setScans] = useState<Record<string, MoldScan>>({});
   const [viewer, setViewer] = useState<MediaRow | null>(null);
   const [caption, setCaption] = useState('');
-  const [scanning, setScanning] = useState(false);
   // Per-file upload progress. `pending` drives the tiles that fill in as each photo lands.
   const [pending, setPending] = useState<Pending[]>([]);
   const [uploadTotal, setUploadTotal] = useState(0);
@@ -126,17 +111,6 @@ export default function RoomDetail() {
     // Resolve signed URLs for the private bucket.
     const entries = await Promise.all(rows.map(async r => [r.id, await signedUrl(r.storage_path)] as const));
     setUrls(Object.fromEntries(entries.filter(([, u]) => u)) as Record<string, string>);
-    // Latest mold scan per media.
-    const ids = rows.map(r => r.id);
-    if (ids.length) {
-      const { data: srows } = await supabase.from('resto_mold_scans').select('*')
-        .in('media_id', ids).order('created_at', { ascending: false });
-      const latest: Record<string, MoldScan> = {};
-      ((srows as MoldScan[]) ?? []).forEach(s => { if (!latest[s.media_id]) latest[s.media_id] = s; });
-      setScans(latest);
-    } else {
-      setScans({});
-    }
   }
 
   async function loadRoom() {
@@ -212,7 +186,7 @@ export default function RoomDetail() {
   //      not a foreign key, so nothing else removes it, and doing it first means a failure
   //      here leaves the room fully intact and the delete can be retried.
   //   2. Delete the resto_rooms row. The database cascades the sketches, notes, contents,
-  //      media rows and mold scans (migration 20260715_room_delete_cascade.sql).
+  //      media rows (migration 20260715_room_delete_cascade.sql).
   //   3. Remove the room's photo and video FILES from the bucket. Best effort: the room is
   //      already gone and an orphaned file is harmless, so a storage hiccup must not strand
   //      the tech looking at a room that no longer exists.
@@ -377,28 +351,6 @@ export default function RoomDetail() {
     void loadNotes();
   }
 
-  async function scanForMold(mediaId: string) {
-    const api = import.meta.env.VITE_API_URL;
-    if (!api) { alert('Mold scanner is not configured (missing VITE_API_URL).'); return; }
-    if (!claimId) return;
-    setScanning(true);
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const res = await fetch(`${api}/api/resto/mold-scan`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
-        body: JSON.stringify({ claimId, mediaId })
-      });
-      const json = await res.json();
-      if (!res.ok) { alert('Scan failed: ' + (json.error || res.status)); return; }
-      setScans(p => ({ ...p, [mediaId]: json.scan as MoldScan }));
-    } catch (e: any) {
-      alert('Scan failed: ' + (e?.message ?? 'network error'));
-    } finally {
-      setScanning(false);
-    }
-  }
-
   if (!room) return <div className="p-4 text-gray-400">Loading...</div>;
 
   const tabs: { id: Tab; label: string; badge?: number }[] = [
@@ -407,8 +359,6 @@ export default function RoomDetail() {
     { id: 'contents', label: 'Contents' },
     { id: 'sketches', label: 'Sketches' }
   ];
-
-  const viewerScan = viewer ? scans[viewer.id] : undefined;
 
   // Surface scope only matters on an affected room. A context-only space (affected =
   // false) has nothing in scope by definition, so the checklist would be four dead
@@ -548,7 +498,7 @@ export default function RoomDetail() {
             )}
 
             {media.length === 0 && pending.length === 0 && <p className="text-gray-400 text-sm mt-3 px-1">No photos yet.</p>}
-            {media.length > 0 && <p className="text-[11px] text-gray-400 mt-3 px-1">Tap a photo to view it or scan for mold.</p>}
+            {media.length > 0 && <p className="text-[11px] text-gray-400 mt-3 px-1">Tap a photo to view it or add a note.</p>}
 
             <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 mt-2">
               {/* In-flight and failed tiles come first, from the local preview, so the tech
@@ -570,16 +520,12 @@ export default function RoomDetail() {
                 </button>
               ))}
               {media.map(m => {
-                const sc = scans[m.id];
                 return (
                   <button key={m.id} onClick={() => setViewer(m)}
                           className="relative aspect-square bg-gray-100 rounded-xl overflow-hidden active:scale-[.98] transition">
                     {urls[m.id]
                       ? <img src={urls[m.id]} className="w-full h-full object-cover" />
                       : <div className="w-full h-full animate-pulse bg-gray-200" />}
-                    {sc && (
-                      <span className={`absolute top-1.5 right-1.5 w-3 h-3 rounded-full ring-2 ring-white ${verdictMeta(sc.verdict).dot}`} />
-                    )}
                     {m.caption && (
                       <span className="absolute bottom-1.5 left-1.5 bg-black/50 rounded-md p-1 flex items-center justify-center">
                         <StickyNote size={11} className="text-white" />
@@ -634,7 +580,7 @@ export default function RoomDetail() {
           onDone={files => { setWebcamOpen(false); void uploadFiles(files); }} />
       )}
 
-      {/* Photo viewer + mold scan */}
+      {/* Photo viewer */}
       {viewer && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-3"
              onClick={() => setViewer(null)}>
@@ -654,42 +600,6 @@ export default function RoomDetail() {
                           placeholder="Add a note about this photo (prints under it in the report)" rows={2}
                           className="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2.5 text-[16px] resize-none focus:outline-none focus:border-sky" />
               </div>
-              {viewerScan ? (
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${verdictMeta(viewerScan.verdict).cls}`}>
-                      {verdictMeta(viewerScan.verdict).label}
-                    </span>
-                    <span className="text-xs font-semibold text-gray-400">{viewerScan.confidence ?? 0}% confidence</span>
-                  </div>
-                  {viewerScan.summary && <p className="text-sm text-gray-600">{viewerScan.summary}</p>}
-                  {viewerScan.indicators?.length > 0 && (
-                    <ul className="text-[13px] text-gray-500 space-y-1">
-                      {viewerScan.indicators.map((ind, i) => (
-                        <li key={i} className="flex gap-2"><span className="text-gray-300">•</span>{ind}</li>
-                      ))}
-                    </ul>
-                  )}
-                  {viewerScan.recommend_lab_sampling && (
-                    <div className="flex gap-2 items-start bg-amber-50 text-amber-800 rounded-xl p-3 text-[13px]">
-                      <TriangleAlert size={16} className="shrink-0 mt-0.5" />
-                      <span>Confirm with lab or air sampling. This is a visual screening, not a lab diagnosis.</span>
-                    </div>
-                  )}
-                  <button onClick={() => scanForMold(viewer.id)} disabled={scanning}
-                          className="btn-soft w-full py-2.5 text-sm disabled:opacity-50">
-                    <Microscope size={16} /> {scanning ? 'Scanning...' : 'Scan again'}
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <button onClick={() => scanForMold(viewer.id)} disabled={scanning}
-                          className="btn-primary w-full py-3 disabled:opacity-50">
-                    <Microscope size={18} /> {scanning ? 'Scanning...' : 'Scan for mold'}
-                  </button>
-                  <p className="text-[11px] text-gray-400 text-center">AI visual screening. Not a lab diagnosis.</p>
-                </>
-              )}
             </div>
           </div>
         </div>

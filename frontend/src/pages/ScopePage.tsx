@@ -229,7 +229,7 @@ export default function ScopePage() {
           <Sparkles size={18} /> {busy ? 'Generating scope...' : scope ? 'Regenerate scope' : 'Generate scope'}
         </button>
         <p className="text-[12px] text-gray-400 px-1">
-          Reads the claim's notes, moisture readings, equipment, mold screening, and drying data, then drafts a room-by-room scope. Review before sending to a carrier.
+          Reads the claim's notes, moisture readings, equipment, and drying data, then drafts a room-by-room scope. Review before sending to a carrier.
         </p>
 
         {err && <div className="bg-red-50 text-red-600 text-sm rounded-2xl px-4 py-3">{err}</div>}
