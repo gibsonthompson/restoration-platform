@@ -4,8 +4,7 @@ import { Camera, Plus, X, Pencil, Trash2, Loader2, Image as ImageIcon } from 'lu
 import { supabase } from '../lib/supabase';
 import { BUCKET } from '../lib/storage';
 import { SubHeader } from '../components/SubHeader';
-import { WebcamCapture } from '../components/WebcamCapture';
-import { isDesktopPointer } from '../lib/cameraRoll';
+import { FieldCamera } from '../components/FieldCamera';
 
 // PHOTO SECTION
 //
@@ -87,9 +86,9 @@ export default function PhotoSection() {
     if (failed.length) alert(`${failed.length} photo${failed.length === 1 ? '' : 's'} could not be added:\n` + failed.join('\n'));
   }
 
+  // ScopeBook's own camera: stays open for as many shots as needed (see FieldCamera).
   function takePhoto() {
-    if (isDesktopPointer()) setWebcam(true);
-    else cameraRef.current?.click();
+    setWebcam(true);
   }
 
   async function saveName() {
@@ -226,8 +225,10 @@ export default function PhotoSection() {
       )}
 
       {webcam && (
-        <WebcamCapture multiple onClose={() => setWebcam(false)}
-          onDone={files => { setWebcam(false); void upload(files); }} />
+        <FieldCamera title={section.name} subtitle="Photos go to this section"
+          onClose={() => setWebcam(false)}
+          onDone={files => { setWebcam(false); void upload(files); }}
+          onUseNative={() => { setWebcam(false); cameraRef.current?.click(); }} />
       )}
     </div>
   );

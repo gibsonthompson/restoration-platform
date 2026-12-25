@@ -11,7 +11,7 @@ import { RoomSizeCard } from '../features/sketch/RoomSizeCard';
 import { PlasticCard } from '../features/room/PlasticCard';
 import type { Note, Room } from '../types/models';
 import { NoteSheet } from '../components/NoteSheet';
-import { WebcamCapture } from '../components/WebcamCapture';
+import { FieldCamera } from '../components/FieldCamera';
 import { canSaveToCameraRoll, saveToCameraRoll, isDesktopPointer } from '../lib/cameraRoll';
 
 type Tab = 'photos' | 'notes' | 'contents' | 'sketches';
@@ -272,11 +272,19 @@ export default function RoomDetail() {
     await uploadFiles(files);
   }
 
-  // "Take photo": the native camera on a phone or tablet, the webcam screen on a computer
-  // (where the browser would otherwise just open a file picker).
+  // "Take photo" opens ScopeBook's own camera on every device: it stays open for as many
+  // shots as the room needs instead of returning to this page after each one. If the camera
+  // cannot open, it offers the phone's own camera (cameraRef) instead.
   function takePhoto() {
-    if (isDesktopPointer()) setWebcamOpen(true);
-    else cameraRef.current?.click();
+    setWebcamOpen(true);
+  }
+
+  // Shots from the in-app camera: queued for the camera roll on a phone (a web app cannot
+  // write to Photos on its own), then uploaded to this room like any other photo.
+  function onFieldShots(files: File[]) {
+    setWebcamOpen(false);
+    if (files.length && !isDesktopPointer() && canSaveToCameraRoll(files)) setRollQueue(q => [...q, ...files]);
+    void uploadFiles(files);
   }
 
   async function saveRoll() {
@@ -629,9 +637,10 @@ export default function RoomDetail() {
       </div>
 
       {webcamOpen && (
-        <WebcamCapture multiple
+        <FieldCamera title={room?.name || 'Room'} subtitle="Photos go to this room"
           onClose={() => setWebcamOpen(false)}
-          onDone={files => { setWebcamOpen(false); void uploadFiles(files); }} />
+          onDone={onFieldShots}
+          onUseNative={() => { setWebcamOpen(false); cameraRef.current?.click(); }} />
       )}
 
       {/* Photo viewer + mold scan */}
